@@ -146,8 +146,8 @@ document.addEventListener('DOMContentLoaded', () => {
                 let maxWidth = 1600;
                 let quality = 0.85;
                 if (qualityValue === 'low') {
-                    maxWidth = 1200;
-                    quality = 0.7;
+                    maxWidth = 1000;
+                    quality = 0.6;
                 }
                 
                 window.HwpxDiagCallback(`PDF 용량 줄이기 실행 (${qualityValue} 모드): 이미지 최대 너비 ${maxWidth}px, 품질 ${Math.round(quality * 100)}% 압축 시작...`);
@@ -160,7 +160,15 @@ document.addEventListener('DOMContentLoaded', () => {
                         originalSrcMap.set(img, originalSrc);
                         try {
                             const compressedSrc = await compressBase64Image(originalSrc, maxWidth, quality);
+                            
+                            // 이미지 src 변경이 브라우저에 등록되고 완전히 로드될 때까지 대기하여 레이아웃 어긋남 방지
+                            const loadPromise = new Promise(resolve => {
+                                img.addEventListener('load', resolve, { once: true });
+                                img.addEventListener('error', resolve, { once: true });
+                            });
                             img.src = compressedSrc;
+                            await loadPromise;
+                            
                             compressedCount++;
                         } catch (err) {
                             window.HwpxDiagCallback(`[경고] 이미지 ${i+1} 압축 실패: ${err.message}`);
@@ -171,13 +179,12 @@ document.addEventListener('DOMContentLoaded', () => {
             }
             
             // Determine html2pdf scale and image quality options
-            let scale = 2.0; // high quality
+            // 모든 화질 모드에서 배율을 2.0으로 완전히 고정하여 subpixel 계산 오류 및 불필요한 페이지 나뉨 현상을 원천 차단합니다.
+            let scale = 2.0; 
             let pdfImageQuality = 0.98;
             if (qualityValue === 'medium') {
-                scale = 1.8;
                 pdfImageQuality = 0.85;
             } else if (qualityValue === 'low') {
-                scale = 1.5;
                 pdfImageQuality = 0.75;
             }
             
@@ -185,7 +192,7 @@ document.addEventListener('DOMContentLoaded', () => {
             
             // Configure html2pdf
             const opt = {
-                margin:       0, // Zero margin because .a4-page padding handles margins
+                margin:       marginValue, // Use built-in margin for clean multi-page headers/footers
                 filename:     filename,
                 image:        { type: 'jpeg', quality: pdfImageQuality },
                 html2canvas:  { 
@@ -195,11 +202,24 @@ document.addEventListener('DOMContentLoaded', () => {
                     backgroundColor: '#ffffff'
                 },
                 jsPDF:        { unit: 'mm', format: 'a4', orientation: 'portrait' },
-                pagebreak:    { mode: ['css', 'legacy'], before: '.a4-page' }
+                pagebreak:    { 
+                    mode: ['css', 'legacy'], 
+                    before: '.a4-page',
+                    avoid: ['.hwpx-p', 'tr', '.hwpx-img-container', 'table'] 
+                }
             };
             
-            // Run PDF generation
-            await html2pdf().set(opt).from(previewContent).save();
+            // Set margins live in CSS variables on preview container before capturing
+            previewContent.style.setProperty('--pdf-margin', `${marginValue}mm`);
+            
+            // Run PDF generation with printing class active to strip layout margins/shadows
+            previewContent.classList.add('html2pdf-printing');
+            try {
+                await html2pdf().set(opt).from(previewContent).save();
+            } finally {
+                previewContent.classList.remove('html2pdf-printing');
+                previewContent.style.removeProperty('--pdf-margin');
+            }
             
             // Restore original images
             if (originalSrcMap.size > 0) {
@@ -283,26 +303,82 @@ document.addEventListener('DOMContentLoaded', () => {
     // 9. Helpers
     function compressBase64Image(base64Str, maxWidth, quality) {
         return new Promise((resolve) => {
+            // MIME 타입 추출
+            const mimeMatch = base64Str.match(/^data:([^;]+);base64,/);
+            const mimeType = mimeMatch ? mimeMatch[1].toLowerCase() : 'image/jpeg';
+
+            // SVG 벡터 이미지는 압축하거나 해상도를 조절하면 깨지므로 그대로 반환
+            if (mimeType.includes('svg') || mimeType.includes('xml')) {
+                resolve(base64Str);
+                return;
+            }
+
             const img = new Image();
             img.onload = () => {
                 let width = img.width;
                 let height = img.height;
                 
-                if (width > maxWidth) {
-                    height = Math.round((height * maxWidth) / width);
-                    width = maxWidth;
+                const isLossless = mimeType.includes('png') || mimeType.includes('gif');
+                
+                // 원본 가로 폭이 제한값보다 작고 PNG/GIF 등 무손실 포맷이면 화질 저하를 방지하기 위해 압축하지 않고 원본 그대로 사용
+                if (width <= maxWidth && isLossless) {
+                    resolve(base64Str);
+                    return;
                 }
                 
+                // 목표 크기 계산
+                let targetWidth = width;
+                let targetHeight = height;
+                if (width > maxWidth) {
+                    targetHeight = Math.round((height * maxWidth) / width);
+                    targetWidth = maxWidth;
+                }
+
+                // 단계적 리사이징 (Step-down progressive resizing)을 사용하여 픽셀 깨짐(계단 현상) 방지
+                let src = img;
+                let curWidth = width;
+                let curHeight = height;
+
+                while (curWidth > targetWidth * 2) {
+                    const nextWidth = Math.round(curWidth / 2);
+                    const nextHeight = Math.round(curHeight / 2);
+                    
+                    const tempCanvas = document.createElement('canvas');
+                    tempCanvas.width = nextWidth;
+                    tempCanvas.height = nextHeight;
+                    const tempCtx = tempCanvas.getContext('2d');
+                    
+                    tempCtx.imageSmoothingEnabled = true;
+                    tempCtx.imageSmoothingQuality = 'high';
+                    tempCtx.drawImage(src, 0, 0, nextWidth, nextHeight);
+                    
+                    src = tempCanvas;
+                    curWidth = nextWidth;
+                    curHeight = nextHeight;
+                }
+
+                // 최종 캔버스에 그리기
                 const canvas = document.createElement('canvas');
-                canvas.width = width;
-                canvas.height = height;
-                
+                canvas.width = targetWidth;
+                canvas.height = targetHeight;
                 const ctx = canvas.getContext('2d');
-                ctx.fillStyle = '#ffffff';
-                ctx.fillRect(0, 0, width, height);
-                ctx.drawImage(img, 0, 0, width, height);
-                
-                const compressedDataUrl = canvas.toDataURL('image/jpeg', quality);
+
+                let exportType = 'image/jpeg';
+                if (isLossless || mimeType.includes('webp')) {
+                    exportType = 'image/png'; // 투명 배경 보존을 위해 PNG로 내보냄
+                    ctx.clearRect(0, 0, targetWidth, targetHeight);
+                } else {
+                    ctx.fillStyle = '#ffffff';
+                    ctx.fillRect(0, 0, targetWidth, targetHeight);
+                }
+
+                ctx.imageSmoothingEnabled = true;
+                ctx.imageSmoothingQuality = 'high';
+                ctx.drawImage(src, 0, 0, targetWidth, targetHeight);
+
+                // PNG는 quality 인자를 무시하지만 크기 축소를 통해 파일 용량이 줄어듦
+                // JPEG의 경우 설정한 압축률을 적용
+                const compressedDataUrl = canvas.toDataURL(exportType, exportType === 'image/jpeg' ? quality : undefined);
                 resolve(compressedDataUrl);
             };
             img.onerror = () => {

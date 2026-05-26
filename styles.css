@@ -501,6 +501,8 @@ label {
 .hwpx-p {
     margin-bottom: 8pt;
     min-height: 1em;
+    page-break-inside: avoid;
+    break-inside: avoid;
 }
 
 .hwpx-run {
@@ -531,6 +533,11 @@ table.hwpx-table {
     table-layout: fixed;
 }
 
+table.hwpx-table tr {
+    page-break-inside: avoid;
+    break-inside: avoid;
+}
+
 table.hwpx-table td {
     border: 1px solid #cbd5e1;
     padding: 6pt 8pt;
@@ -545,6 +552,8 @@ table.hwpx-table td {
     max-width: 100%;
     margin: 8pt 0;
     text-align: center;
+    page-break-inside: avoid;
+    break-inside: avoid;
 }
 
 .hwpx-img {
@@ -570,4 +579,19 @@ footer {
 
 .footer-link:hover {
     text-decoration: underline;
+}
+
+/* PDF 변환 시 여백 및 그림자 제거하여 페이지 밀림(꼬임) 현상 방지 */
+.html2pdf-printing .a4-page,
+.html2pdf-container .a4-page {
+    width: calc(210mm - 2 * var(--pdf-margin, 15mm)) !important;
+    min-height: calc(297mm - 2 * var(--pdf-margin, 15mm)) !important;
+    height: auto !important;
+    padding: 0 !important; /* html2pdf의 margin 옵션을 사용하므로 내부 패딩은 비웁니다 */
+    margin: 0 !important;
+    box-shadow: none !important;
+    border: none !important;
+    background-color: #ffffff !important;
+    display: block !important;
+    overflow: visible !important;
 }
