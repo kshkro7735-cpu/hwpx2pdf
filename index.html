@@ -1,0 +1,196 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>HWPX to PDF Converter - 100% Client-Side</title>
+    <meta name="description" content="서버 전송 없이 브라우저에서 안전하게 HWPX 파일을 PDF로 변환하는 웹 도구입니다. 모든 연산은 내 컴퓨터에서 안전하게 이루어집니다.">
+    <!-- Font Awesome for premium icons -->
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    <!-- Stylesheets -->
+    <link rel="stylesheet" href="styles.css">
+    <style>
+        /* Diagnostic Panel Styles */
+        .diagnostic-card {
+            background: rgba(15, 23, 42, 0.9) !important;
+            border: 1px solid rgba(244, 63, 94, 0.2) !important;
+            margin-top: 1rem;
+        }
+        .diagnostic-title {
+            color: #f43f5e !important;
+            cursor: pointer;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+        }
+        .diagnostic-log {
+            font-size: 0.75rem;
+            max-height: 250px;
+            overflow-y: auto;
+            background: #020617;
+            padding: 0.75rem;
+            border-radius: 8px;
+            font-family: 'Courier New', Courier, monospace;
+            margin-top: 1rem;
+            border: 1px solid rgba(255, 255, 255, 0.05);
+            white-space: pre-wrap;
+            word-break: break-all;
+            color: #38bdf8;
+        }
+    </style>
+</head>
+<body>
+    <!-- Header -->
+    <header>
+        <div class="logo-container">
+            <div class="logo-icon"><i class="fa-solid fa-file-pdf"></i></div>
+            <div class="logo-text">HWPX to PDF</div>
+            <div class="logo-badge">Local Only</div>
+        </div>
+        <div class="header-controls">
+            <button class="theme-toggle" id="themeToggleBtn" title="화면 테마 전환">
+                <i class="fa-solid fa-moon"></i>
+            </button>
+        </div>
+    </header>
+
+    <!-- Main Container -->
+    <main>
+        <!-- Left Panel: Controls and File Selection -->
+        <section class="control-panel">
+            <!-- Card 1: File Upload -->
+            <div class="card">
+                <h2 class="panel-title"><i class="fa-solid fa-cloud-arrow-up"></i>파일 업로드</h2>
+                <div class="dropzone" id="dropzone">
+                    <input type="file" id="fileInput" class="file-input" accept=".hwpx">
+                    <div class="dropzone-icon"><i class="fa-solid fa-file-invoice"></i></div>
+                    <div class="dropzone-title">HWPX 파일을 끌어서 놓으세요</div>
+                    <div class="dropzone-desc">또는 여기를 클릭하여 파일 선택</div>
+                </div>
+
+                <!-- File status / progress -->
+                <div class="file-status-container" id="fileStatusContainer">
+                    <div class="file-info">
+                        <i class="fa-regular fa-file-lines file-icon"></i>
+                        <div class="file-details">
+                            <div class="file-name" id="fileName">document.hwpx</div>
+                            <div class="file-size" id="fileSize">0 KB</div>
+                        </div>
+                        <button class="remove-file" id="removeFileBtn" title="파일 삭제">
+                            <i class="fa-solid fa-xmark"></i>
+                        </button>
+                    </div>
+                    <div class="progress-container" id="progressContainer">
+                        <div class="progress-header">
+                            <span id="progressStatus">파일 로드 중...</span>
+                            <span id="progressPercentage">0%</span>
+                        </div>
+                        <div class="progress-track">
+                            <div class="progress-bar" id="progressBar"></div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Card 2: Document Info / Metadata (Only shows when loaded) -->
+            <div class="card" id="metaCard" style="display: none;">
+                <h2 class="panel-title"><i class="fa-solid fa-circle-info"></i>문서 정보</h2>
+                <div class="metadata-grid">
+                    <div class="meta-item">
+                        <div class="meta-label">문서 제목</div>
+                        <div class="meta-value" id="metaTitle">-</div>
+                    </div>
+                    <div class="meta-item">
+                        <div class="meta-label">작성자</div>
+                        <div class="meta-value" id="metaAuthor">-</div>
+                    </div>
+                    <div class="meta-item">
+                        <div class="meta-label">생성 날짜</div>
+                        <div class="meta-value" id="metaDate">-</div>
+                    </div>
+                    <div class="meta-item">
+                        <div class="meta-label">페이지 수</div>
+                        <div class="meta-value" id="metaPageCount">-</div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Card 3: PDF Options & Action -->
+            <div class="card">
+                <h2 class="panel-title"><i class="fa-solid fa-sliders"></i>변환 설정</h2>
+                
+                <div class="form-group">
+                    <label for="pdfFilename">PDF 파일 이름</label>
+                    <input type="text" id="pdfFilename" class="input-control" placeholder="기본파일명.pdf">
+                </div>
+
+                <div class="form-group">
+                    <label for="pdfMargin">여백 설정 (mm)</label>
+                    <select id="pdfMargin" class="input-control select-control">
+                        <option value="10">좁게 (10mm)</option>
+                        <option value="15" selected>보통 (15mm)</option>
+                        <option value="20">넓게 (20mm)</option>
+                        <option value="0">없음 (0mm)</option>
+                    </select>
+                </div>
+
+                <div class="form-group">
+                    <label for="pdfQuality">용량 및 화질 선택</label>
+                    <select id="pdfQuality" class="input-control select-control">
+                        <option value="high" selected>고품질 (원본 화질 / 큰 용량)</option>
+                        <option value="medium">균형형 (이미지 80% 압축 / 보통 용량)</option>
+                        <option value="low">저용량 최적화 (가로 최대 1000px, 60% 압축 / 최저 용량)</option>
+                    </select>
+                </div>
+
+                <div class="form-group" style="margin-top: 1.5rem;">
+                    <button class="btn-convert" id="convertBtn" disabled>
+                        <i class="fa-solid fa-file-pdf"></i>
+                        <span>PDF 변환 및 다운로드</span>
+                    </button>
+                </div>
+            </div>
+
+            <!-- Card 4: Diagnostic Information (Collapsible) -->
+            <div class="card diagnostic-card" id="diagnosticCard" style="display: none;">
+                <h2 class="panel-title diagnostic-title" id="diagnosticToggle">
+                    <span><i class="fa-solid fa-bug" style="color: #f43f5e;"></i>변환 진단 정보</span>
+                    <i class="fa-solid fa-chevron-down" id="diagnosticArrow"></i>
+                </h2>
+                <div class="diagnostic-log" id="diagnosticLog" style="display: none;"></div>
+            </div>
+        </section>
+
+        <!-- Right Panel: Live Document Preview -->
+        <section class="preview-panel">
+            <div class="preview-header">
+                <h2 class="preview-title"><i class="fa-solid fa-eye" style="margin-right: 0.5rem; color: var(--accent-primary);"></i>실시간 미리보기</h2>
+            </div>
+            
+            <div class="preview-viewport" id="previewViewport">
+                <!-- Initial state placeholder -->
+                <div class="preview-placeholder" id="previewPlaceholder">
+                    <i class="fa-solid fa-file-invoice"></i>
+                    <p>변환할 HWPX 파일을 업로드하면 이곳에 미리보기가 생성됩니다.</p>
+                </div>
+                
+                <!-- Dynamic A4 pages will be rendered here -->
+                <div id="previewContent" class="hwpx-content" style="display: none;"></div>
+            </div>
+        </section>
+    </main>
+
+    <!-- Footer -->
+    <footer>
+        <p>&copy; 2026 HWPX to PDF Converter. 모든 연산은 내 컴퓨터에서 안전하게 수행됩니다 (100% Client-Side).</p>
+    </footer>
+
+    <!-- JSZip for unzipping HWPX (local zip files) -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
+    <!-- html2pdf.js for vector PDF creation -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/html2pdf.js/0.10.1/html2pdf.bundle.min.js"></script>
+    <!-- Core logic files -->
+    <script src="parser.js?v=1.2"></script>
+    <script src="app.js?v=1.2"></script>
+</body>
+</html>
